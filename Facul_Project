@@ -1,0 +1,126 @@
+import requests
+import json
+import time
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+from collections import deque # Usaremos um deque para limitar o histórico do gráfico
+
+# --- CONFIGURAÇÃO ---
+# ATENÇÃO: Substitua este URL pelo que o seu app Phyphox mostrou!
+URL_BASE = "http://000.00.0.0000" 
+NOME_DO_BUFFER = "acceleration" 
+
+# Limite de pontos a serem exibidos no gráfico para manter o desempenho
+LIMITE_PONTOS = 100 
+
+# Inicializa as listas de dados (Usamos deque para gerenciar o limite de pontos)
+xs = deque(maxlen=LIMITE_PONTOS)  # Tempo
+ys_x = deque(maxlen=LIMITE_PONTOS) # Aceleração X
+ys_y = deque(maxlen=LIMITE_PONTOS) # Aceleração Y
+ys_z = deque(maxlen=LIMITE_PONTOS) # Aceleração Z
+
+# --- CONFIGURAÇÃO INICIAL DO GRÁFICO ---
+# Cria a figura e os eixos (onde o gráfico será desenhado)
+fig, ax = plt.subplots(figsize=(10, 6))
+fig.canvas.manager.set_window_title('Visualização em Tempo Real - Phyphox')
+
+# Inicializa as linhas que serão atualizadas
+line_x, = ax.plot([], [], label='Aceleração X', color='red')
+line_y, = ax.plot([], [], label='Aceleração Y', color='green')
+line_z, = ax.plot([], [], label='Aceleração Z', color='blue')
+
+# Configurações de rótulos e título
+ax.set_title(f'Dados em Tempo Real de: {NOME_DO_BUFFER}')
+ax.set_xlabel('Tempo Relativo (s)')
+ax.set_ylabel('Aceleração (m/s²)')
+ax.grid(True)
+ax.legend(loc='upper right')
+
+# --- FUNÇÃO DE COLETA DE DADOS ---
+
+def obter_dados_phyphox():
+    """Busca o JSON mais recente do Phyphox."""
+    url_completa = f"{URL_BASE}/get?&buffer={NOME_DO_BUFFER}"
+    try:
+        response = requests.get(url_completa)
+        response.raise_for_status() 
+        dados_json = response.json()
+        
+        if NOME_DO_BUFFER in dados_json.get("buffer", {}):
+            # Retorna o último ponto de dado
+            return dados_json['buffer'][NOME_DO_BUFFER]['values'][-1]
+        
+    except requests.exceptions.RequestException:
+        # Se a conexão cair, apenas ignora o frame e continua
+        return None
+    except IndexError:
+        # Se o buffer estiver vazio, ignora
+        return None
+
+# --- FUNÇÃO DE ATUALIZAÇÃO DO GRÁFICO (Onde você insere a coleta e a plotagem) ---
+
+def animate(i):
+    """
+    Função chamada repetidamente pelo Matplotlib para atualizar o gráfico.
+    O parâmetro 'i' é o número do frame (não usado aqui, mas é obrigatório).
+    """
+    dados_recente = obter_dados_phyphox()
+
+    if dados_recente:
+        # O Phyphox retorna [tempo_absoluto_app, x, y, z]
+        tempo_absoluto = dados_recente[0]
+        x_val = dados_recente[1]
+        y_val = dados_recente[2]
+        z_val = dados_recente[3]
+
+        # 1. Armazena os dados
+        if not xs:
+            # Inicializa o tempo relativo ao primeiro ponto
+            tempo_inicio = tempo_absoluto 
+        else:
+            tempo_inicio = xs[0] # Usa o tempo do primeiro ponto armazenado para manter o histórico fixo
+        
+        # Calcula o tempo relativo:
+        tempo_relativo = tempo_absoluto - tempo_inicio
+
+        # Adiciona o novo ponto às listas (o deque remove o mais antigo automaticamente)
+        xs.append(tempo_relativo)
+        ys_x.append(x_val)
+        ys_y.append(y_val)
+        ys_z.append(z_val)
+        
+        # 2. Atualiza as Linhas no Gráfico
+        line_x.set_data(xs, ys_x)
+        line_y.set_data(xs, ys_y)
+        line_z.set_data(xs, ys_z)
+
+        # 3. Ajusta os limites do Eixo (Scaling)
+        # O eixo X (Tempo) deve sempre mostrar o intervalo de LIMITE_PONTOS
+        ax.set_xlim(min(xs) if xs else 0, max(xs) if xs else 1)
+        
+        # O eixo Y (Valor do sensor) se ajusta automaticamente para o intervalo de dados atuais
+        min_y = min(min(ys_x) if ys_x else 0, min(ys_y) if ys_y else 0, min(ys_z) if ys_z else 0)
+        max_y = max(max(ys_x) if ys_x else 1, max(ys_y) if ys_y else 1, max(ys_z) if ys_z else 1)
+        # Adiciona uma margem de segurança no eixo Y
+        ax.set_ylim(min_y - 10, max_y + 10) 
+
+    # Retorna as linhas que foram modificadas (necessário para a animação)
+    return line_x, line_y, line_z
+
+# --- EXECUÇÃO PRINCIPAL ---
+
+if __name__ == "__main__":
+    print(f"Iniciando coleta e plotagem de dados. Conectando a: {URL_BASE}")
+    
+    # Cria a animação:
+    # fig: A figura onde o gráfico está.
+    # animate: A função que será chamada a cada intervalo.
+    # interval: O tempo entre as chamadas da função (em milissegundos). 
+    #           200ms = 5 vezes por segundo.
+    ani = animation.FuncAnimation(fig, animate, interval=200, cache_frame_data=False)
+
+    try:
+        # Exibe o gráfico e inicia o loop de atualização
+        plt.show()
+    except Exception as e:
+        print(f"Ocorreu um erro durante a visualização: {e}")
