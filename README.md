@@ -1,0 +1,2 @@
+# Monitoramento-de-Acelera-o-em-Tempo-Real-Phyphox-Live-Plotter
+Com o avanço dos dispositivos móveis, tornou-se possível utilizar os sensores dos smartphones em atividades científicas e educa. O acelerômetro se destaca por analisar de movimentos e forças em tempo real. o projeto PhyphoxLive foi desenvolvido para demonstrar como os dados desses sensores podem ser integrados a um ambiente de análise no computador
